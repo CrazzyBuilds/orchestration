@@ -1,0 +1,67 @@
+# L'état DEMANDÉ : « 3 copies de l'API, toujours ». Kubernetes compare en
+# permanence cet état à ce qui tourne vraiment, et corrige l'écart.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sysinfo
+  labels: { app: sysinfo }
+spec:
+  replicas: 3
+  # Mise à jour progressive : un pod neuf de plus à la fois (maxSurge), et
+  # jamais moins de 3 pods prêts (maxUnavailable : 0).
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: sysinfo }   # les pods « à moi » : ceux qui portent cette étiquette
+  template:                          # le modèle de chaque pod
+    metadata:
+      labels: { app: sysinfo }
+    spec:
+      # Si le nœud ne répond plus, déplacer le pod après 20 s au lieu de 5 min
+      # (valeur par défaut, prudente : une coupure réseau brève ne doit pas
+      # tout faire déménager). Réglé court pour la démo.
+      tolerations:
+        - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 20 }
+        - { key: node.kubernetes.io/not-ready,   operator: Exists, effect: NoExecute, tolerationSeconds: 20 }
+      containers:
+        - name: api
+          # Par digest (piste 4) : chaque nœud lance exactement l'image signée.
+          image: ghcr.io/crazzybuilds/chaine-de-confiance@sha256:ea6d07077f47117758236ae8fcac22f6b91fe0cbe9f97e0bd2727bab40353682
+          ports:
+            - containerPort: 8000
+          # requests : ce que le planificateur réserve sur un nœud pour choisir où
+          # placer le pod. limits : écrites dans le cgroup du conteneur (minibox,
+          # étape 5) : memory.max et cpu.max.
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits:   { cpu: 500m, memory: 128Mi }
+          # À l'arrêt, Kubernetes retire le pod du Service ET envoie SIGTERM en
+          # même temps ; kube-proxy met un moment à l'apprendre sur chaque nœud.
+          # On attend 5 s avant SIGTERM, le temps que plus personne ne nous
+          # envoie de requêtes, puis l'API s'arrête proprement.
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }
+          # readiness : « prêt à recevoir du trafic ? » Sinon, retiré du Service.
+          readinessProbe:
+            httpGet: { path: /api/v1/sysinfo, port: 8000 }
+            periodSeconds: 5
+          # liveness : « encore vivant ? » Sinon, le conteneur est redémarré.
+          livenessProbe:
+            tcpSocket: { port: 8000 }
+            periodSeconds: 10
+---
+# Une adresse stable devant des pods qui naissent et meurent : le Service
+# répartit les requêtes entre les pods prêts qui portent l'étiquette app=sysinfo.
+apiVersion: v1
+kind: Service
+metadata:
+  name: sysinfo
+spec:
+  type: NodePort
+  selector: { app: sysinfo }
+  ports:
+    - port: 80          # l'adresse du Service, dans le cluster
+      targetPort: 8000  # le port du conteneur
+      nodePort: 30080   # ouvert sur chaque nœud (relayé sur 127.0.0.1:8080, voir kind.yaml)

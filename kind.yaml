@@ -1,0 +1,15 @@
+# Un cluster de 3 « machines » : chacune est un conteneur Docker qui fait
+# tourner containerd et le kubelet (l'agent Kubernetes du nœud).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: orchestration
+nodes:
+  - role: control-plane
+    # Le port 30080 du nœud (un NodePort du cluster) est relayé sur
+    # 127.0.0.1:8080 de l'hôte : c'est par là qu'on appellera l'API.
+    extraPortMappings:
+      - containerPort: 30080
+        hostPort: 8080
+        listenAddress: 127.0.0.1
+  - role: worker
+  - role: worker
