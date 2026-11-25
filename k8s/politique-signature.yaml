@@ -1,0 +1,39 @@
+# Le contrôle d'admission : avant d'accepter un pod dans le namespace
+# « default », Kyverno exige que chaque image soit signée (keyless, piste 4)
+# par le workflow de publication de chaine-de-confiance, sur main.
+# C'est scripts/verifier.sh, mais appliqué par le cluster, à tout le monde.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: images-signees
+spec:
+  validationActions: [Deny]          # refuser (Audit : seulement signaler)
+  webhookConfiguration:
+    timeoutSeconds: 30
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: default }
+  matchImageReferences:
+    - glob: "*"                      # toutes les images
+  attestors:
+    - name: ci
+      cosign:
+        keyless:
+          identities:
+            - subject: https://github.com/CrazzyBuilds/chaine-de-confiance/.github/workflows/publication.yml@refs/heads/main
+              issuer: https://token.actions.githubusercontent.com
+        ctlog:
+          url: https://rekor.sigstore.dev   # la signature doit être dans le journal public
+  validationConfigurations:
+    mutateDigest: true               # remplacer le tag par le digest vérifié
+    verifyDigest: true
+    required: true
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.ci])).all(e, e > 0)
+      message: image non signée par la CI de chaine-de-confiance (publication.yml, main)

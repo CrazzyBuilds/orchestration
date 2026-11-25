@@ -1,0 +1,11 @@
+# Kyverno réduit au contrôleur d'admission : c'est lui que l'API server
+# consulte (webhook) avant d'accepter chaque objet. Les autres contrôleurs
+# (rapports, tâches de fond, nettoyage) sont désactivés pour ménager la machine.
+admissionController:
+  replicas: 1
+backgroundController:
+  enabled: false
+cleanupController:
+  enabled: false
+reportsController:
+  enabled: false
