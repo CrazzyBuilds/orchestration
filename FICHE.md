@@ -240,13 +240,26 @@ contenu.
 | nœud de Kyverno gelé (`docker pause`) : vraie panne | ❌ refus après 11 s : `failed calling webhook` (*fail-closed*) |
 | Kyverno arrêté proprement (0 réplica) | ⚠️ ses webhooks avaient disparu : **l'image non signée a été acceptée** |
 
+**Pourquoi** : c'est voulu, et écrit dans le code de Kyverno (v1.19.2). À
+l'arrêt, son serveur de webhooks appelle `cleanup()`, qui **supprime toutes
+ses configurations de webhooks** si Kyverno « s'en va » :
+
+```go
+// pkg/utils/runtime/utils.go : « s'en va » =
+deployment introuvable, ou en cours de suppression, ou Spec.Replicas == 0
+```
+
+L'idée : avec `failurePolicy: Fail`, des webhooks sans serveur derrière
+bloqueraient **tout** le cluster ; Kyverno se retire donc proprement quand on le
+désinstalle ou qu'on le met à 0. Un plantage ou un nœud gelé ne remplit aucune
+de ces conditions : les webhooks restent, et tout est refusé.
+
 > [!warning] À retenir
 > Une barrière n'est solide que si on ne peut pas la débrancher. Ici, quiconque
-> peut modifier le déploiement de Kyverno peut couper le contrôle. En
-> production : droits stricts sur le namespace `kyverno`, plusieurs réplicas,
-> et surveiller les webhooks. (Explication probable : Kyverno retire ses
-> webhooks à l'arrêt pour ne pas bloquer le cluster ; observé, pas vérifié
-> dans sa documentation.)
+> a le droit de modifier le Deployment de Kyverno (le mettre à 0 réplica) coupe
+> le contrôle, sans rien casser de visible. En production : droits stricts sur
+> le namespace `kyverno`, plusieurs réplicas, et une alerte si les webhooks
+> disparaissent.
 
 ---
 
@@ -319,5 +332,5 @@ La règle n'exige pas « une signature », mais une signature par l'identité de
 </details>
 
 <details><summary>10. Que se passe-t-il si Kyverno ne répond plus ?</summary>
-En vraie panne, l'API server ne peut pas obtenir de réponse et refuse le pod (failurePolicy: Fail). Mais arrêté proprement, Kyverno avait retiré ses webhooks et l'image non signée est passée : il faut protéger Kyverno lui-même.
+En vraie panne, l'API server ne peut pas obtenir de réponse et refuse le pod (failurePolicy: Fail). Mais mis à 0 réplica, Kyverno retire lui-même ses webhooks (c'est dans son code, pour ne pas bloquer le cluster) et l'image non signée est passée : il faut protéger Kyverno lui-même.
 </details>
