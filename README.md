@@ -25,4 +25,12 @@ outils/sonder.sh 30
 kind delete cluster --name orchestration
 ```
 
+Mettre le cluster en pause sans rien perdre (ses nœuds sont des conteneurs
+Docker), puis le relancer :
+
+```sh
+docker stop orchestration-control-plane orchestration-worker orchestration-worker2
+docker start orchestration-control-plane orchestration-worker orchestration-worker2
+```
+
 Outils : Docker, `kind`, `kubectl`, `helm`.
